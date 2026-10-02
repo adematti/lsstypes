@@ -694,6 +694,112 @@ class Mesh3SpectrumPoles(ObservableTree):
 
 
 @register_type
+class MeshNSpectrumPole(Mesh3SpectrumPole):
+    r"""
+    Container for an :math:`n`-point spectrum multipole :math:`P_{n,\ell}(k_1, \ldots, k_n)`, :math:`n \geq 2`, all legs binned in :math:`|k|`.
+
+    Same data model as :class:`Mesh3SpectrumPole` (raveled coordinate ``k`` of shape ``(nbins, n)``), for any number of legs.
+
+    Parameters
+    ----------
+    k : array-like
+        Bin centers, of shape ``(nbins, n)``.
+    k_edges : array-like
+        Bin edges, of shape ``(nbins, n, 2)``.
+    num_raw : array-like
+        Raw measurements.
+    num_shotnoise : array-like, optional
+        Shot noise contribution (default: zeros).
+    norm : array-like, optional
+        Normalization factor (default: ones).
+    nmodes : array-like, optional
+        Number of closed :math:`n`-gons per bin (default: ones).
+    ell : int, optional
+        Multipole order :math:`\ell`.
+    basis: str, optional
+        Binning basis.
+    attrs : dict, optional
+        Additional attributes.
+    """
+    _name = 'meshn_spectrum_pole'
+
+    @property
+    def ndim(self):
+        """Number of legs :math:`n`."""
+        if self.is_raveled:
+            return self._data[self._coords_names[0]].shape[-1]
+        return len(self._coords_names)
+
+    def _plabel(self, name):
+        n = self.ndim
+        if name == 'k':
+            return rf'$k_1, \ldots, k_{{{n:d}}}$ [$h/\mathrm{{Mpc}}$]'
+        if name.startswith('k'):
+            return rf'$k_{{{name[1:]}}}$ [$h/\mathrm{{Mpc}}$]'
+        if name == 'value':
+            return rf'$P_{{{n:d},\ell}}(k_1, \ldots, k_{{{n:d}}})$ [$(\mathrm{{Mpc}}/h)^{{{3 * (n - 1):d}}}$]'
+        return None
+
+    @plotter
+    def plot(self, fig=None, **kwargs):
+        r"""
+        Plot an :math:`n`-point spectrum multipole, against the bin index.
+
+        Parameters
+        ----------
+        fig : matplotlib.figure.Figure, default=None
+            Optionally, a figure with at least 1 axis.
+        fn : str, Path, default=None
+            Optionally, path where to save figure.
+            If not provided, figure is not saved.
+        kw_save : dict, default=None
+            Optionally, arguments for :meth:`matplotlib.figure.Figure.savefig`.
+        show : bool, default=False
+            If ``True``, show figure.
+
+        Returns
+        -------
+        fig : matplotlib.figure.Figure
+            Figure object.
+        """
+        from matplotlib import pyplot as plt
+        if fig is None:
+            fig, ax = plt.subplots()
+        else:
+            ax = fig.axes[0]
+        if not self.is_raveled:
+            raise NotImplementedError('Cannot plot unraveled n-point pole!')
+        coord = self.coords(0)
+        n = self.ndim
+        ax.plot(np.arange(len(coord)), coord.prod(axis=-1) * self.value(), **kwargs)
+        ax.set_xlabel('bin index')
+        ax.set_ylabel(rf'$k_1 \cdots k_{{{n:d}}} P_{{{n:d},\ell}}(k_1, \ldots, k_{{{n:d}}})$ [$(\mathrm{{Mpc}}/h)^{{{3 * (n - 1) - n:d}}}$]')
+        return fig
+
+
+@register_type
+class MeshNSpectrumPoles(Mesh3SpectrumPoles):
+    r"""
+    Container for multiple :math:`n`-point spectrum multipoles.
+
+    Parameters
+    ----------
+    poles : list of MeshNSpectrumPole
+        List of multipole objects.
+    ells : list of int, optional
+        Multipole orders :math:`\ell` for each pole (default: inferred from `poles`).
+    attrs : dict, optional
+        Additional attributes.
+    """
+    _name = 'meshn_spectrum_poles'
+
+    @property
+    def ndim(self):
+        """Number of legs :math:`n`."""
+        return self._branches[0].ndim
+
+
+@register_type
 class Mesh3CorrelationPole(ObservableLeaf):
     r"""
     Container for a 3pcf multipole :math:`\zeta_{\ell_1, \ell_2, L}(s_1, s_2)`.
