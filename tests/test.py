@@ -1842,6 +1842,48 @@ def test_io_speed():
         print(f'Readout time {fn.suffix} (batch of {len(spectrum_batch):d}): {(time.time() - t0):.5f} s')
 
 
+def test_sum_jackknife():
+    # The sum of jackknife correlations must match the sum of their totals (non-jackknife correlations),
+    # also when jackknife regions carry a different fraction of the total norm in each input (e.g. NGC and SGC).
+    edges = np.column_stack([np.linspace(0., 200., 21)[:-1], np.linspace(0., 200., 21)[1:]])
+    s = np.mean(edges, axis=-1)
+    realizations = list(range(6))
+    count_names = ['DD', 'DR', 'RD', 'RR']
+
+    def get_count(rng, ell=None):
+        counts = 1. + rng.uniform(size=s.shape)
+        norm = rng.uniform(0.5, 2.) * np.ones_like(counts)
+        kw = dict(counts=counts, norm=norm, s=s, s_edges=edges, coords=['s'])
+        if ell is None: return Count2(**kw)
+        return Count2Pole(**kw, ell=ell)
+
+    def get_correlation(seed, poles=False):
+        rng = np.random.RandomState(seed=seed)
+        counts = {}
+        for name in count_names:
+            if poles:
+                leaves = {cross: {ireal: Count2Poles([get_count(rng, ell=ell) for ell in [0, 2]]) for ireal in realizations} for cross in ['ii', 'ij', 'ji']}
+                counts[name] = Count2PolesJackknife(leaves['ii'], leaves['ij'], leaves['ji'])
+            else:
+                leaves = {cross: {ireal: get_count(rng) for ireal in realizations} for cross in ['ii', 'ij', 'ji']}
+                counts[name] = Count2Jackknife(leaves['ii'], leaves['ij'], leaves['ji'])
+        return Count2JackknifeCorrelation(**counts)
+
+    for poles in [False, True]:
+        correlations = [get_correlation(seed=seed, poles=poles) for seed in [42, 84]]
+        for weights in [None]:
+            jk = types.sum(correlations, weights=weights)
+            assert isinstance(jk, Count2JackknifeCorrelation) and jk.realizations == realizations
+            ref = types.sum([correlation.value(return_type=None) for correlation in correlations], weights=weights)
+            assert np.allclose(jk.value(), ref.value(), rtol=1e-12, atol=0.)
+            for name in count_names:
+                total, reftotal = jk.get(name).value(return_type=None), ref.get(name)
+                if poles: total, reftotal = total.get(2), reftotal.get(2)
+                for label in ['normalized_counts', 'norm']:
+                    assert np.allclose(total.values(label), reftotal.values(label), rtol=1e-12, atol=0.)
+            jk.realization(realizations[0])
+
+
 if __name__ == '__main__':
 
     test_utils()
@@ -1865,3 +1907,4 @@ if __name__ == '__main__':
     test_window_correction_count3()
     test_select_reuses_mesh3_transform_signature()
     test_rebinning_matrix()
+    test_sum_jackknife()

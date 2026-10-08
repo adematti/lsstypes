@@ -4,7 +4,7 @@ import operator
 import numpy as np
 
 from .base import ObservableLeaf, ObservableTree, LeafLikeObservableTree, WindowMatrix, CovarianceMatrix, register_type, _edges_names, _check_data_names, _check_data_shapes
-from .base import _edges_name
+from .base import _edges_name, tree_map
 from .utils import plotter, my_ones_like, my_zeros_like
 
 
@@ -1749,6 +1749,31 @@ class Count2JackknifeCorrelation(Count2Correlation):
         """
         kw = {name: self.get(name).realization(ii, **kwargs) for name in self.count_names}
         return Count2Correlation(**kw, estimator=self.estimator, attrs=self.attrs)
+
+    @classmethod
+    def sum(cls, observables, weights=None):
+        """
+        Sum multiple jackknife correlations (e.g. NGC and SGC); jackknife regions with the same label are merged.
+        The raw counts and norms of each input are rescaled by a constant factor (leaving its normalized counts unchanged),
+        such that the total (summed over regions) matches :meth:`Count2Correlation.sum` of the totals.
+        Weighting each region by the total weights instead would mix the region normalizations of different inputs.
+        """
+        wcounts = Count2Correlation._sumweight(observables, 'normalized_counts', weights=weights)
+        wnorm = Count2Correlation._sumweight(observables, 'norm', weights=weights)
+
+        def combine(counts):
+            # counts: one Count2Jackknife per input
+            norms = [count.values('norm') for count in counts]
+            norm = sum(wn * n for wn, n in zip(wnorm, norms))
+            scaled = []
+            for count, wc, n in zip(counts, wcounts, norms):
+                alpha = wc * norm / n  # sum of alpha * n is norm; total normalized counts then wc * count.values('normalized_counts')
+                scaled.append(tree_map(lambda leaf, alpha=alpha: leaf.clone(counts=alpha * leaf.values('counts'), norm=alpha * leaf.values('norm')),
+                                       count, is_leaf='input_not_leaf'))
+            return counts[0].sum(scaled)  # weights of leaf norms: sum of raw counts and norms
+
+        # Count2Jackknife, or Count2PoleJackknife within Count2PolesJackknife
+        return tree_map(combine, observables, is_leaf=lambda branch: isinstance(branch, Count2Jackknife))
 
     def value(self, return_type='nparray'):
         """
