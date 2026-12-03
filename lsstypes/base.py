@@ -2865,11 +2865,13 @@ class ObservableTree(object):
             label_reprs = state.get('labels_reprs', None)
             self._labels, self._strlabels = {}, {}
             for i, name in enumerate(label_names):
-                self._strlabels[name] = [v[i] for v in label_values]
                 if label_reprs is not None:
                     self._labels[name] = [ast.literal_eval(s[i]) for s in label_reprs]
                 else:
                     self._labels[name] = [_str_to_label(v[i], squeeze=True) for v in label_values]
+                # string labels from the labels, as at construction: a label value containing the separator '-' is split apart in
+                # labels_values (its label is restored from labels_reprs), which would otherwise give wrong (and duplicate) string labels
+                self._strlabels[name] = list(map(self._label_to_str, self._labels[name]))
             nbranches = len(state['labels_values'])
             self._branches = []
             for ibranch in range(nbranches):

@@ -239,6 +239,25 @@ def test_io():
     assert read(fn2) == spectrum
 
 
+def test_io_label_separator():
+    # label values containing the string-label separator '-': selectable after a write / read round trip, also when the trees read
+    # from file are nested and written again
+    test_dir = Path('_tests')
+    rng = np.random.RandomState(seed=42)
+    k = np.linspace(0., 0.2, 21)
+    leaves = [ObservableLeaf(spectrum=rng.uniform(size=k.size), k=k, coords=['k']) for i in range(3)]
+    tree = ObservableTree(leaves, pairs=['a-b', 'a-c', 'b-c'], kind=['x', 'y', 'z'])
+    fn = test_dir / 'tree_separator.h5'
+    write(fn, tree)
+    tree2 = read(fn)
+    assert tree2 == tree
+    assert np.allclose(tree2.get(pairs='a-c').spectrum, leaves[1].spectrum)
+    nested = ObservableTree([read(fn), read(fn)], kinds=['table', 'cross'])
+    write(fn, nested)
+    nested2 = read(fn)
+    assert np.allclose(nested2.get(kinds='cross').get(pairs='b-c', kind='z').spectrum, leaves[2].spectrum)
+
+
 def test_at():
 
     def get_poles(seed=42):
