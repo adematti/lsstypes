@@ -596,6 +596,62 @@ def test_matrix(show=False):
     covmat.plot(show=show)
 
 
+def test_angular(show=False):
+    from lsstypes import Angular2Spectrum, Angular3Spectrum
+    test_dir = Path('_tests')
+    test_dir.mkdir(exist_ok=True)
+    rng = np.random.RandomState(seed=42)
+
+    def get_angular2(edges):
+        ell_edges = np.column_stack([edges[:-1], edges[1:]])
+        ell = np.mean(ell_edges, axis=-1)
+        nmodes = np.array([np.sum(2 * np.arange(*edge) + 1) for edge in ell_edges])
+        return Angular2Spectrum(ell=ell, ell_edges=ell_edges, num_raw=rng.uniform(size=ell.size), num_shotnoise=0.1 * np.ones(ell.size),
+                                norm=2. * np.ones(ell.size), nmodes=nmodes, attrs={'zeff': 0.5})
+
+    num_raw = rng.uniform(size=10)
+    cl = Angular2Spectrum(ell=np.arange(10.), num_raw=num_raw, num_shotnoise=0.1 * np.ones(10), norm=2. * np.ones(10))
+    assert np.allclose(cl.value(), (num_raw - 0.1) / 2.)
+    clkg = get_angular2(np.arange(20, 1001, 30))
+    assert clkg.coords('ell').shape == clkg.value().shape
+    sel = clkg.select(ell=(100, 600))
+    assert isinstance(sel, Angular2Spectrum) and np.all((sel.coords('ell') >= 100) & (sel.coords('ell') <= 600))
+
+    # I/O: the registered type is read back as itself
+    for name in ['angular2.h5', 'angular2.pkl', 'angular2.txt']:
+        fn = test_dir / name
+        clkg.write(fn)
+        clkg2 = read(fn)
+        assert type(clkg2) is Angular2Spectrum and clkg2 == clkg
+
+    # Within a tree, window matrix and covariance, as a joint C_ell^{kappa g} + C_ell^{kappa kappa} likelihood would hold them
+    clkk = get_angular2(np.arange(40, 801, 40))
+    observable = ObservableTree([clkg, clkk], observables=['clkg', 'clkk'])
+    theory = ObservableTree([Angular2Spectrum(ell=np.arange(2, 1201, dtype='f8'), num_raw=np.zeros(1199)) for _ in range(2)], observables=['clkg', 'clkk'])
+    winmat = WindowMatrix(value=rng.uniform(size=(observable.size, theory.size)), observable=observable, theory=theory)
+    fn = test_dir / 'angular2_window.h5'
+    winmat.write(fn)
+    winmat2 = read(fn)
+    assert isinstance(winmat2.observable.get(observables='clkg'), Angular2Spectrum)
+    assert winmat2.dot(theory).shape == (observable.size,)
+    winmat3 = winmat2.at.observable.at(observables='clkg').select(ell=(100, 600))
+    assert winmat3.shape[0] == observable.size - clkg.size + sel.size
+    covmat = CovarianceMatrix(value=np.diag(rng.uniform(1., 2., size=observable.size)), observable=observable)
+    covmat2 = covmat.at.observable.match(winmat3.observable)
+    assert covmat2.shape == (winmat3.shape[0],) * 2
+
+    # Angular bispectrum: raveled band triplets
+    edges = np.arange(10, 211, 20)
+    edges = np.column_stack([edges[:-1], edges[1:]])
+    index = np.array([(i, j, k) for i in range(len(edges)) for j in range(i, len(edges)) for k in range(j, len(edges))])
+    ell_edges = np.stack([edges[index[:, iaxis]] for iaxis in range(3)], axis=1)
+    b = Angular3Spectrum(ell=ell_edges.mean(axis=-1), ell_edges=ell_edges, num_raw=rng.uniform(size=len(index)))
+    fn = test_dir / 'angular3.h5'
+    b.write(fn)
+    b2 = read(fn)
+    assert type(b2) is Angular3Spectrum and b2 == b
+
+
 def test_likelihood():
 
     test_dir = Path('_tests')
@@ -1897,6 +1953,7 @@ if __name__ == '__main__':
     test_clone_get_select_checks()
     test_unflatten()
     test_matrix()
+    test_angular()
     test_likelihood()
     test_dict()
     test_readme()
